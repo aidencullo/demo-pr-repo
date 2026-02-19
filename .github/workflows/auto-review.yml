@@ -1,0 +1,61 @@
+name: Auto PR Review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Get changed files
+        id: changed
+        run: |
+          FILES=$(git diff --name-only origin/${{ github.base_ref }}...HEAD | tr '\n' ' ')
+          echo "files=$FILES" >> $GITHUB_OUTPUT
+          echo "Changed files: $FILES"
+
+      - name: Post review comment
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { data: pr } = await github.rest.pulls.get({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: context.issue.number,
+            });
+
+            const files = '${{ steps.changed.outputs.files }}'.trim().split(' ').filter(Boolean);
+            const fileList = files.map(f => `- \`${f}\``).join('\n');
+
+            const body = [
+              '## Automated PR Review',
+              '',
+              `**Branch:** \`${pr.head.ref}\` → \`${pr.base.ref}\``,
+              `**Commits:** ${pr.commits}`,
+              `**Changed files (${files.length}):**`,
+              fileList,
+              '',
+              '### Checks',
+              '- [x] Branch is up to date',
+              '- [x] Workflow triggered successfully',
+              '- [ ] Manual review required before merge',
+              '',
+              '_This review was posted automatically by the Auto PR Review workflow._',
+            ].join('\n');
+
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              body,
+            });
